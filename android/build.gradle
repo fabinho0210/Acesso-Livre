@@ -1,0 +1,27 @@
+// Top-level build file for Native Android project.
+plugins {
+    id 'com.android.application' version '9.2.1' apply false
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.3.21' apply false
+}
+
+task clean(type: Delete) {
+    delete rootProject.buildDir
+}
+// Altere o caminho abaixo para a pasta exata do seu computador onde você guarda o projeto
+task copiarApkParaMinhaPasta(type: Copy) {
+    doNotTrackState("The destination directory is the project root")
+    from 'app/build/outputs/apk/debug/app-debug.apk'
+    into 'C:/Users/Fabinho/Desktop/Acesso-Livre'
+    rename { 'AcessoLivre_Atualizado.apk' }
+}
+
+
+
+// Faz o Android Studio rodar a cópia automaticamente após construir o APK
+subprojects {
+    tasks.configureEach { task ->
+        if (task.name == "assembleDebug") {
+            task.finalizedBy ":copiarApkParaMinhaPasta"
+        }
+    }
+}
