@@ -1,21 +1,40 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# --- CONFIGURAÇÃO AGRESSIVA R8/PROGUARD (MATURIDADE V17) ---
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# 1. Otimizações de Código
+-optimizationpasses 5
+-allowaccessmodification
+-mergeinterfacesaggressively
+-overloadaggressively
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# 2. Obfuscação Profunda
+-repackageclasses ''
+-allowaccessmodification
+-useuniqueclassmembernames
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# 3. Remoção de Logs em Release
+-assumenosideeffects class android.util.Log {
+    public static *** d(...);
+    public static *** v(...);
+    public static *** i(...);
+    public static *** w(...);
+    public static *** e(...);
+}
+
+# 4. Manter entradas essenciais (Android & Compose)
+-keep class com.acessolivre.launcher.MainActivity { *; }
+-keep class com.acessolivre.launcher.DataStoreManager { *; }
+
+# Manter modelos de dados para evitar quebra na serialização do DataStore/Gemini
+-keepclassmembers class com.acessolivre.launcher.AppInfo { *; }
+-keepclassmembers class com.acessolivre.launcher.ManualContact { *; }
+-keepclassmembers class com.acessolivre.launcher.AccessibilityState { *; }
+
+# Jetpack Compose specific rules
+-keepclassmembers class androidx.compose.runtime.Recomposer {
+    private void runRecomposeAndApplyChanges(***);
+}
+
+# 5. Redução de tamanho (Remover atributos de debug não essenciais)
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+-dontwarn androidx.**
+-dontwarn com.google.ai.**

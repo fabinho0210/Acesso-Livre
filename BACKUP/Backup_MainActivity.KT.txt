@@ -19,23 +19,29 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { Home, AppsList, Settings }
+enum class Screen { Home, AppsList, VisualConfig }
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var dataStore: DataStoreManager
     private var appCache: List<AppInfo>? = null
-    
+
     private var _accState = mutableStateOf(AccessibilityState())
     val accState: State<AccessibilityState> = _accState
 
@@ -45,6 +51,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         dataStore = DataStoreManager(this)
         setupAccessibilityMonitoring()
+        
+        // OTIMIZAÇÃO V17: Pré-carregamento adaptativo no onStart/onCreate
+        lifecycleScope.launch(Dispatchers.IO) {
+            if (appCache == null) appCache = getInstalledApps(this@MainActivity)
+        }
+        
         setContent { AcessoLivreMain() }
     }
 
@@ -56,6 +68,7 @@ class MainActivity : ComponentActivity() {
         contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, accessibilityObserver)
         contentResolver.registerContentObserver(Settings.System.getUriFor("font_scale"), false, accessibilityObserver)
         contentResolver.registerContentObserver(Settings.Secure.getUriFor("accessibility_display_inversion_enabled"), false, accessibilityObserver)
+        contentResolver.registerContentObserver(Settings.Secure.getUriFor("high_text_contrast_enabled"), false, accessibilityObserver)
         updateAccessibilityState()
     }
 
@@ -64,7 +77,10 @@ class MainActivity : ComponentActivity() {
         val isTalkBackEnabled = am.isEnabled && am.isTouchExplorationEnabled
         val fontScale = resources.configuration.fontScale
         val animScale = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1.0f)
-        _accState.value = AccessibilityState(fontScale, isTalkBackEnabled, animScale > 0, true)
+        val highContrastText = Settings.Secure.getInt(contentResolver, "high_text_contrast_enabled", 0) == 1
+        val inversionEnabled = Settings.Secure.getInt(contentResolver, "accessibility_display_inversion_enabled", 0) == 1
+        
+        _accState.value = AccessibilityState(fontScale, isTalkBackEnabled, animScale > 0, highContrastText || inversionEnabled)
     }
 
     override fun onDestroy() {
@@ -77,46 +93,59 @@ class MainActivity : ComponentActivity() {
     fun AcessoLivreMain() {
         val context = this
         val currentAccState by accState
-        
+
+        val animationSpec = remember(currentAccState.animationsEnabled) {
+            if (currentAccState.animationsEnabled) tween<Float>(300) else snap()
+        }
+
         // --- DATASTORES STATES ---
         val themeName by dataStore.themeNameFlow.collectAsStateWithLifecycle(initialValue = null)
         val manualContacts by dataStore.allManualContactsFlow.collectAsStateWithLifecycle(initialValue = emptyMap())
         val homeApps by dataStore.allHomeAppsFlow.collectAsStateWithLifecycle(initialValue = emptyMap())
 
-        var currentTheme by remember { mutableStateOf(HighContrastPresets.CyberYellow) }
+        var currentTheme by remember { mutableStateOf(AppTheme.Amarelo) }
+        
+        // OTIMIZAÇÃO CPU: derivedStateOf evita recomposição se o valor final do tema não mudar
+        val effectiveTheme by remember(currentAccState.highContrastEnabled, currentTheme) {
+            derivedStateOf {
+                if (currentAccState.highContrastEnabled) AppTheme.Branco else currentTheme
+            }
+        }
+        
         var currentScreen by remember { mutableStateOf(Screen.Home) }
         var isEditing by remember { mutableStateOf(false) }
         var installedApps by remember { mutableStateOf(emptyList<AppInfo>()) }
-        var pendingSlot by remember { mutableStateOf(-1) }
+        var pendingSlot by remember { mutableIntStateOf(-1) }
+        var showErrorDialog by remember { mutableStateOf(false) }
+
+        if (showErrorDialog) {
+            AppErrorDialog(onDismiss = { showErrorDialog = false; currentScreen = Screen.Home })
+        }
 
         // Sync local theme state with DataStore
         LaunchedEffect(themeName) {
             themeName?.let { name ->
                 val theme = when(name) {
-                    "CyberYellow" -> HighContrastPresets.CyberYellow
-                    "StarkWhite" -> HighContrastPresets.StarkWhite
-                    "NeonGreen" -> HighContrastPresets.NeonGreen
-                    "ElectricCyan" -> HighContrastPresets.ElectricCyan
-                    "SafetyOrange" -> HighContrastPresets.SafetyOrange
-                    "CyberMagenta" -> HighContrastPresets.CyberMagenta
-                    "ElectricViolet" -> HighContrastPresets.ElectricViolet
-                    "SafetyRed" -> HighContrastPresets.SafetyRed
-                    "ModoLimpo" -> HighContrastPresets.ModoLimpo
-                    else -> HighContrastPresets.CyberYellow
+                    "Amarelo" -> AppTheme.Amarelo
+                    "Branco" -> AppTheme.Branco
+                    "Ambar" -> AppTheme.Ambar
+                    "Verde" -> AppTheme.Verde
+                    "Ciano" -> AppTheme.Ciano
+                    else -> AppTheme.Amarelo
                 }
                 currentTheme = theme
             }
         }
 
-        // MANIFESTO DE PERMISSÕES GLOBAIS
+        // MANIFESTO DE PERMISSÕES GLOBAIS (ESTRITO: TELEFONE E CONTATOS)
         val permissionLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestMultiplePermissions()
         ) { perms ->
             val allGranted = perms.values.all { it }
-            if (!allGranted) Toast.makeText(context, "Acesse as configurações para liberar todas as funções.", Toast.LENGTH_SHORT).show()
+            if (!allGranted) Toast.makeText(context, "Permissões de Telefone e Contatos são necessárias.", Toast.LENGTH_SHORT).show()
         }
 
-        // PICKER DE CONTATOS NATIVO
+        // PICKER DE CONTATOS NATIVO COM EXTRAÇÃO CORRETA
         val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri ->
             uri?.let {
                 lifecycleScope.launch(Dispatchers.IO) {
@@ -132,15 +161,15 @@ class MainActivity : ComponentActivity() {
             permissionLauncher.launch(arrayOf(
                 Manifest.permission.CALL_PHONE,
                 Manifest.permission.READ_CONTACTS,
-                Manifest.permission.WRITE_CONTACTS,
-                Manifest.permission.CAMERA,
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.BODY_SENSORS
+                Manifest.permission.WRITE_CONTACTS
             ))
-            lifecycleScope.launch(Dispatchers.IO) {
-                if (appCache == null) appCache = getInstalledApps(context)
-                withContext(Dispatchers.Main) {
-                    installedApps = appCache!!
+            // OTIMIZAÇÃO V17: Garantir que a UI receba o cache pré-carregado
+            if (installedApps.isEmpty()) {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val apps = appCache ?: getInstalledApps(context)
+                    withContext(Dispatchers.Main) {
+                        installedApps = apps
+                    }
                 }
             }
         }
@@ -150,23 +179,45 @@ class MainActivity : ComponentActivity() {
             else isEditing = false
         }
 
-        HighContrastThemeProvider(colors = currentTheme) {
-            Crossfade(targetState = currentScreen, label = "Navigation") { screen ->
+        AcessoLivreTheme(theme = effectiveTheme) {
+            val view = androidx.compose.ui.platform.LocalView.current
+            
+            // SOM DE TRANSIÇÃO DE TELA
+            LaunchedEffect(currentScreen) {
+                view.playSoundEffect(android.view.SoundEffectConstants.CLICK)
+            }
+
+            Crossfade(targetState = currentScreen, animationSpec = animationSpec, label = "Navigation") { screen ->
                 when (screen) {
                     Screen.Home -> NeoAccessHomeScreen(
                         manualContacts = manualContacts,
                         favoriteApps = homeApps,
                         isEditing = isEditing,
-                        onCallClick = { num -> makeCall(num) },
-                        onWhatsAppClick = { num -> openWhatsApp(num) },
-                        onAppClick = { idx, pkg -> if (pkg == null) { pendingSlot = idx; currentScreen = Screen.AppsList } else { launchApp(pkg) } },
+                        onCallClick = { num -> if (!makeCall(num)) showErrorDialog = true },
+                        onWhatsAppClick = { num -> if (!openWhatsApp(num)) showErrorDialog = true },
+                        onAppClick = { idx, pkg -> 
+                            if (pkg == null) { 
+                                pendingSlot = idx; currentScreen = Screen.AppsList 
+                            } else { 
+                                if (!launchApp(pkg)) showErrorDialog = true 
+                            } 
+                        },
                         onContactClick = { idx -> pendingSlot = idx; contactPicker.launch(null) },
                         onRemoveFavorite = { idx -> lifecycleScope.launch { dataStore.removeApp(idx) } },
                         onRemoveContact = { idx -> lifecycleScope.launch { dataStore.removeContact(idx) } },
-                        onCameraClick = { launchApp("com.sec.android.app.camera") },
-                        onAccessibilityClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                        onSwapContacts = { from, to, defFrom, defTo -> lifecycleScope.launch { dataStore.swapContacts(from, to, defFrom, defTo) } },
+                        onSwapApps = { from, to, defFrom, defTo -> lifecycleScope.launch { dataStore.swapApps(from, to, defFrom, defTo) } },
+                        onCameraClick = { if (!launchApp("com.sec.android.app.camera")) showErrorDialog = true },
+                        onAccessibilityClick = { 
+                            try {
+                                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            } catch (e: Exception) {
+                                showErrorDialog = true
+                            }
+                        },
                         onNavigateToApps = { currentScreen = Screen.AppsList },
-                        onNavigateToSettings = { currentScreen = Screen.Settings },
+                        onNavigateToSettings = { currentScreen = Screen.VisualConfig },
+                        onToggleEdit = { isEditing = !isEditing },
                         context = context
                     )
                     Screen.AppsList -> AppsListScreen(
@@ -179,25 +230,20 @@ class MainActivity : ComponentActivity() {
                                     pendingSlot = -1
                                 }
                             } else {
-                                launchApp(app.packageName)
+                                if (!launchApp(app.packageName)) showErrorDialog = true
                             }
                         },
                         onBack = { currentScreen = Screen.Home }
                     )
-                    Screen.Settings -> SettingsScreen(
+                    Screen.VisualConfig -> ConfiguracoesVisualScreen(
                         currentTheme = currentTheme,
                         onThemeChange = { theme ->
                             val name = when(theme) {
-                                HighContrastPresets.CyberYellow -> "CyberYellow"
-                                HighContrastPresets.StarkWhite -> "StarkWhite"
-                                HighContrastPresets.NeonGreen -> "NeonGreen"
-                                HighContrastPresets.ElectricCyan -> "ElectricCyan"
-                                HighContrastPresets.SafetyOrange -> "SafetyOrange"
-                                HighContrastPresets.CyberMagenta -> "CyberMagenta"
-                                HighContrastPresets.ElectricViolet -> "ElectricViolet"
-                                HighContrastPresets.SafetyRed -> "SafetyRed"
-                                HighContrastPresets.ModoLimpo -> "ModoLimpo"
-                                else -> "CyberYellow"
+                                AppTheme.Amarelo -> "Amarelo"
+                                AppTheme.Branco -> "Branco"
+                                AppTheme.Ambar -> "Ambar"
+                                AppTheme.Verde -> "Verde"
+                                AppTheme.Ciano -> "Ciano"
                             }
                             lifecycleScope.launch { dataStore.saveThemeName(name) }
                         },
@@ -210,37 +256,56 @@ class MainActivity : ComponentActivity() {
 
     private fun getInstalledApps(context: Context): List<AppInfo> {
         val pm = context.packageManager
+        val targetSize = 128 // OTIMIZAÇÃO: Tamanho ideal para cards 1:1 economizando RAM
         return pm.getInstalledApplications(PackageManager.GET_META_DATA)
             .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
-            .map { 
-                val iconBitmap = it.loadIcon(pm).toBitmap().asImageBitmap()
-                AppInfo(it.loadLabel(pm).toString(), it.packageName, iconBitmap) 
+            .map {
+                val drawable = it.loadIcon(pm)
+                val bmp = drawable.toBitmap()
+                val scaledBmp = android.graphics.Bitmap.createScaledBitmap(bmp, targetSize, targetSize, true)
+                val iconBitmap = scaledBmp.asImageBitmap()
+                AppInfo(it.loadLabel(pm).toString(), it.packageName, iconBitmap)
             }
             .sortedBy { it.name }
     }
 
-    private fun launchApp(pkg: String) {
-        try {
+    private fun launchApp(pkg: String): Boolean {
+        return try {
             val intent = packageManager.getLaunchIntentForPackage(pkg)
-            if (intent != null) startActivity(intent)
-        } catch (e: Exception) { Toast.makeText(this, "App não encontrado", Toast.LENGTH_SHORT).show() }
+            if (intent != null) {
+                startActivity(intent)
+                true
+            } else false
+        } catch (e: Exception) { false }
     }
 
-    private fun makeCall(num: String) {
-        try {
-            val intent = if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED)
-                Intent(Intent.ACTION_CALL, Uri.parse("tel:$num"))
-            else
-                Intent(Intent.ACTION_DIAL, Uri.parse("tel:$num"))
+    private fun makeCall(num: String): Boolean {
+        return try {
+            val intent = if (num.isEmpty()) {
+                Intent(Intent.ACTION_DIAL)
+            } else {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED)
+                    Intent(Intent.ACTION_CALL, Uri.parse("tel:$num"))
+                else
+                    Intent(Intent.ACTION_DIAL, Uri.parse("tel:$num"))
+            }
             startActivity(intent)
-        } catch (e: Exception) { Toast.makeText(this, "Erro", Toast.LENGTH_SHORT).show() }
+            true
+        } catch (e: Exception) { false }
     }
 
-    private fun openWhatsApp(num: String) {
-        try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=$num"))
-            startActivity(intent)
-        } catch (e: Exception) { Toast.makeText(this, "WhatsApp não instalado", Toast.LENGTH_SHORT).show() }
+    private fun openWhatsApp(num: String): Boolean {
+        return try {
+            val intent = if (num.isEmpty()) {
+                packageManager.getLaunchIntentForPackage("com.whatsapp")
+            } else {
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=$num"))
+            }
+            if (intent != null) {
+                startActivity(intent)
+                true
+            } else false
+        } catch (e: Exception) { false }
     }
 
     private fun getContactDetails(uri: Uri): ManualContact? {
@@ -248,10 +313,27 @@ class MainActivity : ComponentActivity() {
         var number: String? = null
         contentResolver.query(uri, null, null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) {
-                val nameIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                if (nameIndex != -1) name = cursor.getString(nameIndex)
-                if (numberIndex != -1) number = cursor.getString(numberIndex)
+                val idIdx = cursor.getColumnIndex(ContactsContract.Contacts._ID)
+                val nameIdx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
+
+                if (idIdx != -1 && nameIdx != -1) {
+                    val id = cursor.getString(idIdx)
+                    name = cursor.getString(nameIdx)
+
+                    // Busca o telefone pelo ID do contato
+                    contentResolver.query(
+                        ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                        null,
+                        "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
+                        arrayOf(id),
+                        null
+                    )?.use { phoneCursor ->
+                        if (phoneCursor.moveToFirst()) {
+                            val numIdx = phoneCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                            if (numIdx != -1) number = phoneCursor.getString(numIdx)
+                        }
+                    }
+                }
             }
         }
         return if (name != null && number != null) ManualContact(name!!, number!!) else null

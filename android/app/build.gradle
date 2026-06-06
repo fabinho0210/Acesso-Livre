@@ -11,8 +11,12 @@ android {
         applicationId "com.acessolivre.launcher"
         minSdkVersion 24
         targetSdkVersion 35
-        versionCode 2
-        versionName "1.1-GOLDEN-NATIVE"
+        
+        // --- GERENCIAMENTO DE VERSÃO (AUTO-INCREMENTO) ---
+        // Incrementa o versionCode baseado no timestamp para garantir unicidade e sobreposição
+        versionCode ((System.currentTimeMillis() / 60000) as Integer)
+        versionName "1.2-GOLDEN-STABLE"
+
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
         // Carrega a chave do Gemini do local.properties
@@ -42,6 +46,10 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+        debug {
+            // UNIFICAÇÃO DE ASSINATURA: Permite atualizar o App instalado sem erro de conflito
+            signingConfig signingConfigs.release
+        }
     }
 
     compileOptions {
@@ -61,22 +69,23 @@ android {
     }
 }
 
-// AUTOMATIZAÇÃO DA CÓPIA DO APK PARA A RAIZ
+// AUTOMATIZAÇÃO DA CÓPIA DO APK PARA A RAIZ (UNIFICADA)
 tasks.whenTaskAdded { task ->
-    if (task.name == "assembleDebug") {
-        task.finalizedBy "copyDebugApkManual"
+    if (task.name == "assembleDebug" || task.name == "assembleRelease") {
+        task.finalizedBy "copyFinalApk"
     }
 }
 
-tasks.register("copyDebugApkManual") {
-    dependsOn "assembleDebug"
+tasks.register("copyFinalApk") {
     doLast {
+        def buildType = project.gradle.startParameter.taskNames.any { it.contains("Release") } ? "release" : "debug"
+        def apkName = buildType == "release" ? "app-release.apk" : "app-debug.apk"
         copy {
-            from("build/outputs/apk/debug/app-debug.apk")
+            from("build/outputs/apk/${buildType}/${apkName}")
             into("${project.rootDir}/..")
             rename { "ACESSO-LIVRE.apk" }
         }
-        println "✅ APK ATUALIZADO NA RAIZ: ${project.rootDir}/../ACESSO-LIVRE.apk"
+        println "✅ APK (${buildType.toUpperCase()}) ASSINADO E ATUALIZADO NA RAIZ: ${project.rootDir}/../ACESSO-LIVRE.apk"
     }
 }
 
@@ -103,6 +112,13 @@ dependencies {
 
     // SDK OFICIAL DO GEMINI AI
     implementation "com.google.ai.client.generativeai:generativeai:0.9.0"
+
+    // COIL PARA IMAGENS
+    implementation "io.coil-kt:coil-compose:2.7.0"
+
+    // LOCALIZAÇÃO E GOOGLE SERVICES
+    implementation "com.google.android.gms:play-services-location:21.3.0"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0"
 
     testImplementation "junit:junit:4.13.2"
     androidTestImplementation "androidx.test.ext:junit:1.2.1"

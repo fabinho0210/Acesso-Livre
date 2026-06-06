@@ -1,48 +1,30 @@
-# REGRAS DE AUTOMAÇÃO E VELOCIDADE
+### 🏛️ PROTOCOLO FAST-ACCESS (V.2) - DIRETRIZES DE DESIGN E COMPORTAMENTO
 
-- Nunca faça análise do projeto inteiro e ignore arquivos que não foram citados na pergunta.
-- Proibido dar explicações textuais, introduções ou conclusões. Seja 100% direto.
-- Quando eu solicitar um ajuste, devolva APENAS o bloco de código modificado.
-- Formate o código em blocos limpos compatíveis com a função "Apply to Code" (Inline Refactoring).
-- Mantenha intactos os designs, lógicas funcionais, parâmetros e modificadores originais.
+**1. ESTRUTURA E GEOMETRIA (BLINDAGEM):**
+* **Grade Fixa:** Exatamente 6 blocos (2 colunas x 3 linhas) em todas as telas principais.
+* **Layout Imutável:** Proibido alterar largura, altura ou padding fixos. Estabilidade absoluta.
+* **Bordas Identitárias:** Bordas de 2.dp em componentes interativos (Cinza de Alto Brilho #F0F0F0 por padrão para estabilizar subpixel e evitar fringing).
+* **Foco Dinâmico:** No estado de pressão ou foco, a borda aumenta para 4.dp e assume a cor do tema.
 
-# BLINDAGEM DE DESIGN E MEDIDAS (UI/UX)
+**2. VISUAL E ACESSIBILIDADE (ALTO CONTRASTE):**
+* **Contraste Absoluto:** Fundo estrito Preto (#000000). Componentes em Branco (#FFFFFF) ou cores de estado.
+* **Anti-Halation:** Utilizar cores de estado levemente desaturadas (ex: Verde A400, Amarelo A700) e bordas #F0F0F0 para evitar "sangramento" em telas OLED.
+* **Hierarquia Visual (Spatial Grouping):** Blocos principais de ação (Status, SOS, Configurações) usam opacidade 100%. Blocos secundários ou informativos podem usar 85% para guiar o olhar.
+* **Tipografia:** Estilo **Negrito (Bold)** nativo.
+* **Kerning:** `letterSpacing = 0.05.em` obrigatório em textos de interface para evitar fusão de caracteres.
+* **TalkBack (WCAG 1.4.1):** `contentDescription` obrigatório. Não descrever cores; usar termos de estado ("Bateria Ok", "Bateria Fraca", "Bateria Crítica").
 
-- PROIBIDO alterar qualquer valor de largura (`width`), altura (`height`), preenchimento (`padding`, `size`), peso (`weight`) ou alinhamento dos componentes que NÃO foram explicitamente citados no meu pedido.
-- Se eu pedir para ajustar um componente específico (ex: Barra de Contatos ou Modo de Edição), modifique apenas as propriedades internas dele. Toda a estrutura ao redor (Menus, Grids, TopBars) deve permanecer intocada.
-- Respeite rigorosamente o preenchimento de tela: as alturas de componentes secundários devem seguir e se adaptar à estrutura da Página Inicial (`Modifier.fillMaxHeight()` ou restrições originais), sem estourar os limites visuais do menu.
+**3. COMPORTAMENTO E SEGURANÇA:**
+* **Proteção de Edição/SOS:** Ações críticas (Modo Edição, Adicionar, Botão SOS) requerem LongPress de 3 segundos.
+* **Feedback Háptico:** Obrigatório em todos os cliques. Alertas críticos (Bateria < 20% ou SOS) disparam vibração dupla.
+* **Navegação:** Botão "CANCELAR E VOLTAR" idêntico no rodapé de todas as telas secundárias.
 
-# BLINDAGEM DE ACESSIBILIDADE COMPLETA
+**4. CENTRAL DE STATUS (BLOCO 1):**
+* **Composição:** Hora (Grande/Bold), Data (Bold) e Bateria.
+* **Semáforo de Bateria:** Verde (>50%), Amarelo (20-50%), Vermelho (<20%).
+* **Instrução Proativa:** TalkBack deve dizer: "Bateria em X por cento. [Estado]. Conecte o carregador (se crítico)".
 
-- PROIBIDO reduzir o tamanho de fontes elásticas (`AutoScaleText`) ou fixar tamanhos pequenos de texto. Fontes e elementos devem permanecer grandes e visíveis.
-- Áreas de Toque (`Touch Targets`): Qualquer botão, ícone clicável ou item de lista deve manter o tamanho mínimo de toque expandido (mínimo de 48.dp ou tamanho gigante original) para facilitar o clique de idosos.
-- Sem poluição visual: Mantenha o design limpo, de alto contraste e simplificado (Estilo Easy Mode). Proibido adicionar sombras complexas, gradientes pesados ou decorações que confundam o usuário.
-- Semântica e Leitores de Tela: Mantenha sempre os parâmetros de `contentDescription` preenchidos com textos claros nos componentes de imagem e ícones para garantir o funcionamento correto do TalkBack.
-
-# PRESERVAÇÃO DE FLUXO E ESTADOS (ANTI-RESET)
-
-- PROIBIDO remover, reiniciar ou ignorar estados de controle locais (`remember { mutableStateOf(...) }`) como `isEditing`, `currentScreen` ou indexadores de arrasto.
-- Preserve o comportamento do botão voltar (`BackHandler`). Nunca altere as condições de retorno de tela a menos que explicitamente solicitado.
-- Interação Contínua: Ao modificar funções que recebem lambdas de clique ou callbacks (ex: `onToggleEdit`, `onRemoveFavorite`), certifique-se de que eles permaneçam conectados e invocados nos locais corretos.
-
-# REGRAS DE CODIFICAÇÃO E COMPILAÇÃO (ANTI-ERRO)
-
-- Proibido alterar o nome de funções, variáveis existentes ou assinaturas de métodos.
-- Sempre mantenha os mesmos tipos de dados (`String`, `Int`, `ImageBitmap`) do código original.
-- Mantenha os mesmos nomes de pacotes (`package`) e imports existentes.
-- Se usar uma nova extensão do Compose (ex: `.drawBehind`, `pointerInput` ou `toBitmap`), inclua o import correspondente no topo do bloco de código fornecido.
-- PROIBIDO fazer referência a funções utilitárias fictícias, classes externas ou métodos que não foram fornecidos ou mapeados no contexto da conversa.
-- Coroutines Seguras: Ao abrir blocos assíncronos (`lifecycleScope.launch`), garanta que operações de UI rodem na Main Thread e chamadas de dados usem os dispatchers corretos (`Dispatchers.IO`).
-
-# PRESERVAÇÃO DE ARQUITETURA E RECURSOS
-
-- Separação de Conceitos: Mantenha lógicas de persistência de dados (`DataStore`, banco de dados) e regras de negócio isoladas na `MainActivity` ou `ViewModel`. Elementos `@Composable` devem apenas ler estados e disparar eventos.
-- Integridade de Recursos: Nunca delete ou altere referências a arquivos de recursos locais, strings do sistema (`R.string`) ou ícones locais (`R.drawable`) sem ordem expressa.
-
-# ULTRA-OTIMIZAÇÃO DE PERFORMANCE (TODAS AS GAMAS DE HARDWARE)
-
-- Estabilidade de Recomposição Extrema: Use obrigatoriamente `remember` com chaves estáveis (`key`), `derivedStateOf` para cálculos matemáticos/filtros e lambdas instáveis tipados (`{ ... }`) para travar recomposições desnecessárias e zerar o jitter em dispositivos de entrada e intermediários.
-- Renderização Fluida 60/120Hz: Modificadores que alteram propriedades de desenho de forma contínua (como `alpha`, `scale`, `translation` ou deslocamento por gestos) devem usar obrigatoriamente a variante baseada em bloco Lambda (ex: `Modifier.graphicsLayer { alpha = ... }` ou `Modifier.offset { IntOffset(...) }`) para pular as fases de Layout/Composition e processar direto na fase de Draw.
-- Desempenho de Listas Infinitas: Em componentes de listagem (`LazyRow`, `LazyVerticalGrid`), implemente obrigatoriamente o parâmetro `key` nos itens para reciclagem imediata e cache de nós de árvore, evitando gargalos em telas de alto refresh rate (Premium/Tops de Linha).
-- Alocação Zero em Escopo de Desenho: Proiba a alocação de novos objetos (instanciação de `SimpleDateFormat`, `Date`, strings complexas ou caminhos gráficos) dentro do escopo direto de recomposição ou dentro de efeitos colaterais repetitivos sem o devido isolamento em states estáticos.
-- Devolva sempre apenas o bloco de código pronto para substituição cirúrgica.
+**5. ⚙️ PROTOCOLO DE EXECUÇÃO: ESCOPO CIRÚRGICO (EFICIÊNCIA):**
+* **Regra de Não-Reanálise:** Proibido reanalisar o projeto completo. A análise restringe-se ao arquivo/função citado.
+* **Foco na Solução:** Respostas diretas com o código necessário. Evitar resumos arquiteturais repetitivos.
+* **Otimização de Processamento:** Fornecer apenas o trecho/diff da atualização. Preservar a estrutura atual.
